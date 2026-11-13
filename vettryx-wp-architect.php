@@ -3,7 +3,7 @@
  * Plugin Name: VETTRYX WP Architect
  * Plugin URI:  https://github.com/vettryx/vettryx-wp-architect
  * Description: Motor dinâmico da VETTRYX para criação de Custom Post Types (CPTs), Taxonomias, Meta Boxes e Shortcodes sem plugins de terceiros.
- * Version:     1.1.1
+ * Version:     1.2.1
  * Author:      VETTRYX Tech
  * Author URI:  https://vettryx.com.br
  * License:     Proprietária (Uso Comercial Exclusivo)
@@ -20,6 +20,9 @@ require_once plugin_dir_path(__FILE__) . 'includes/admin-interface.php';
 require_once plugin_dir_path(__FILE__) . 'includes/dynamic-engine.php';
 require_once plugin_dir_path(__FILE__) . 'includes/meta-boxes.php';
 require_once plugin_dir_path(__FILE__) . 'includes/shortcodes.php';
+
+// Carrega integrações de terceiros
+require_once plugin_dir_path(__FILE__) . 'integrations/elementor-gallery-widget.php';
 
 /**
  * Classe principal de inicialização
