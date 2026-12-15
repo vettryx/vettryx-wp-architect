@@ -11,13 +11,8 @@
  * @since 1.1.1
  */
 
-// Segurança: Evita acesso direto ao arquivo
-if ( ! defined( 'ABSPATH' ) ) {
-    exit;
-}
-
-// Verifica se o Elementor está ativo antes de inicializar a classe
-if ( ! did_action( 'elementor/loaded' ) ) {
+// Segurança: Evita acesso direto ao arquivo ou carregamento sem a classe base do Elementor
+if ( ! defined( 'ABSPATH' ) || ! class_exists( '\Elementor\Widget_Base' ) ) {
     return;
 }
 
@@ -116,8 +111,3 @@ class Vettryx_Architect_Elementor_Gallery extends \Elementor\Widget_Base {
         <?php
     }
 }
-
-// Inicializa e registra o widget no Elementor
-add_action( 'elementor/widgets/register', function( $widgets_manager ) {
-    $widgets_manager->register( new Vettryx_Architect_Elementor_Gallery() );
-} );

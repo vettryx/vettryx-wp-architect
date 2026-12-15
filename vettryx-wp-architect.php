@@ -21,11 +21,20 @@ require_once plugin_dir_path(__FILE__) . 'includes/dynamic-engine.php';
 require_once plugin_dir_path(__FILE__) . 'includes/meta-boxes.php';
 require_once plugin_dir_path(__FILE__) . 'includes/shortcodes.php';
 
-// Carrega integrações de terceiros
-$widget_file = plugin_dir_path(__FILE__) . 'includes/integrations/elementor-gallery-widget.php';
-if (file_exists($widget_file)) {
-    require_once $widget_file;
-}
+// Carrega integrações de terceiros apenas no momento seguro do Elementor
+add_action('elementor/widgets/register', function ($widgets_manager) {
+    if (!class_exists('\Elementor\Widget_Base')) {
+        return;
+    }
+
+    $widget_file = plugin_dir_path(__FILE__) . 'includes/integrations/elementor-gallery-widget.php';
+    if (file_exists($widget_file)) {
+        require_once $widget_file;
+        if (class_exists('Vettryx_Architect_Elementor_Gallery')) {
+            $widgets_manager->register(new Vettryx_Architect_Elementor_Gallery());
+        }
+    }
+});
 
 /**
  * Classe principal de inicialização
