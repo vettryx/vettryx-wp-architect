@@ -22,7 +22,10 @@ require_once plugin_dir_path(__FILE__) . 'includes/meta-boxes.php';
 require_once plugin_dir_path(__FILE__) . 'includes/shortcodes.php';
 
 // Carrega integrações de terceiros
-require_once plugin_dir_path(__FILE__) . 'integrations/elementor-gallery-widget.php';
+$widget_file = plugin_dir_path(__FILE__) . 'includes/integrations/elementor-gallery-widget.php';
+if (file_exists($widget_file)) {
+    require_once $widget_file;
+}
 
 /**
  * Classe principal de inicialização
