@@ -27,9 +27,30 @@ class Vettryx_WP_Architect_Meta_Boxes {
         $this->hook_taxonomy_image_fields();
     }
 
+    private function posted($key) {
+        return isset($_POST[$key]) && is_string($_POST[$key]) ? wp_unslash($_POST[$key]) : null;
+    }
+
+    private function can_save($id) {
+        return $id && !(defined('DOING_AUTOSAVE') && DOING_AUTOSAVE)
+            && !wp_is_post_revision($id) && current_user_can('edit_post', $id)
+            && wp_verify_nonce(sanitize_text_field($this->posted('vtx_architect_nonce') ?? ''), 'vtx_architect_save_data_' . $id);
+    }
+
+    private function posted_date($id) {
+        $year = $this->posted($id.'_year');
+        $month = $this->posted($id.'_month');
+        $day = $this->posted($id.'_day');
+        if (!preg_match('/^[0-9]{4}$/D', $year ?? '') || $month === null || $day === null
+            || !preg_match('/^(?:0?[1-9]|1[0-2])?$/D', $month)
+            || !preg_match('/^(?:0?[1-9]|[12][0-9]|3[01])?$/D', $day)
+            || !checkdate((int) ($month ?: 1), (int) ($day ?: 1), (int) $year)) return null;
+        return compact('day', 'month', 'year');
+    }
+
     // Método para forçar o slug dinâmico
     public function force_dynamic_date_slug($data, $postarr) {
-        if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) return $data;
+        if (!$this->can_save($postarr['ID'] ?? 0)) return $data;
         if (in_array($data['post_status'], ['auto-draft', 'trash'])) return $data;
 
         $entities = json_decode(get_option('vtx_dynamic_entities', '[]'), true);
@@ -40,11 +61,9 @@ class Vettryx_WP_Architect_Meta_Boxes {
                 foreach ($e['fields'] as $field) {
                     if ($field['type'] === 'date' && !empty($field['use_as_slug'])) {
                         $id = $field['id'];
-                        $year = isset($_POST[$id.'_year']) ? sanitize_text_field($_POST[$id.'_year']) : get_post_meta($postarr['ID'], $id.'_year', true);
-                        $month = isset($_POST[$id.'_month']) ? sanitize_text_field($_POST[$id.'_month']) : get_post_meta($postarr['ID'], $id.'_month', true);
-                        $day = isset($_POST[$id.'_day']) ? sanitize_text_field($_POST[$id.'_day']) : get_post_meta($postarr['ID'], $id.'_day', true);
-
-                        if (empty($year)) continue;
+                        $date = $this->posted_date($id);
+                        if (!$date) continue;
+                        ['year' => $year, 'month' => $month, 'day' => $day] = $date;
 
                         $date_prefix = $year . str_pad($month ?: '01', 2, '0', STR_PAD_LEFT) . str_pad($day ?: '01', 2, '0', STR_PAD_LEFT);
                         $clean_slug = preg_replace('/^[0-9]{8}-/', '', $data['post_name'] ?: sanitize_title($data['post_title']));
@@ -80,6 +99,7 @@ class Vettryx_WP_Architect_Meta_Boxes {
     public function add_category_image_field() {
         ?>
         <div class="form-field term-group">
+            <?php wp_nonce_field('vtx_tax_image_save', 'vtx_tax_nonce', false); ?>
             <label for="vtx_tax_image">Imagem Representativa</label>
             <input type="hidden" id="vtx_tax_image" name="vtx_tax_image" value="">
             <div id="preview_vtx_tax_image" style="margin-top:10px;"></div>
@@ -96,6 +116,7 @@ class Vettryx_WP_Architect_Meta_Boxes {
         <tr class="form-field term-group-wrap">
             <th scope="row"><label for="vtx_tax_image">Imagem da Categoria</label></th>
             <td>
+                <?php wp_nonce_field('vtx_tax_image_save', 'vtx_tax_nonce', false); ?>
                 <input type="hidden" id="vtx_tax_image" name="vtx_tax_image" value="<?php echo esc_attr($image_id); ?>">
                 <div id="preview_vtx_tax_image" style="margin-top:10px;">
                     <?php if ($image_url) : ?>
@@ -111,7 +132,13 @@ class Vettryx_WP_Architect_Meta_Boxes {
 
     // Método para salvar o campo de imagem da categoria
     public function save_category_image($term_id) {
-        if (isset($_POST['vtx_tax_image'])) update_term_meta($term_id, 'vtx_tax_image', sanitize_text_field($_POST['vtx_tax_image']));
+        if (!current_user_can('manage_categories') || !current_user_can('edit_term', $term_id)
+            || !wp_verify_nonce(sanitize_text_field($this->posted('vtx_tax_nonce') ?? ''), 'vtx_tax_image_save')) return;
+        $image = $this->posted('vtx_tax_image');
+        if ($image === '') delete_term_meta($term_id, 'vtx_tax_image');
+        elseif ($image !== null && ctype_digit($image) && wp_attachment_is_image(absint($image))) {
+            update_term_meta($term_id, 'vtx_tax_image', absint($image));
+        }
     }
 
     // Método para enfileirar o media uploader
@@ -128,7 +155,7 @@ class Vettryx_WP_Architect_Meta_Boxes {
 
     // Método para renderizar o conteúdo do meta box
     public function render_meta_box_content($post, $metabox) {
-        wp_nonce_field('vtx_architect_save_data', 'vtx_architect_nonce');
+        wp_nonce_field('vtx_architect_save_data_' . $post->ID, 'vtx_architect_nonce');
         $fields = $metabox['args']['fields'];
         echo '<div style="display: grid; gap: 20px;">';
         foreach ($fields as $field) {
@@ -188,7 +215,7 @@ class Vettryx_WP_Architect_Meta_Boxes {
 
     // Método para salvar os meta boxes dinâmicos
     public function save_dynamic_meta_boxes($post_id) {
-        if (!isset($_POST['vtx_architect_nonce']) || !wp_verify_nonce($_POST['vtx_architect_nonce'], 'vtx_architect_save_data') || (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) || !current_user_can('edit_post', $post_id)) return;
+        if (!$this->can_save($post_id)) return;
         $post_type = get_post_type($post_id);
         $entities = json_decode(get_option('vtx_dynamic_entities', '[]'), true);
         
@@ -197,11 +224,29 @@ class Vettryx_WP_Architect_Meta_Boxes {
                 foreach ($e['fields'] as $field) {
                     $id = $field['id'];
                     if ($field['type'] === 'date') {
-                        $val = ['day' => isset($_POST[$id.'_day']) ? sanitize_text_field($_POST[$id.'_day']) : '', 'month' => isset($_POST[$id.'_month']) ? sanitize_text_field($_POST[$id.'_month']) : '', 'year' => isset($_POST[$id.'_year']) ? sanitize_text_field($_POST[$id.'_year']) : ''];
+                        $val = $this->posted_date($id);
+                        if (!$val) continue;
                         update_post_meta($post_id, $id, $val);
                         update_post_meta($post_id, $id . '_day', $val['day']); update_post_meta($post_id, $id . '_month', $val['month']); update_post_meta($post_id, $id . '_year', $val['year']);
                     } else {
-                        if (isset($_POST[$id])) { update_post_meta($post_id, $id, $field['type'] === 'textarea' ? sanitize_textarea_field($_POST[$id]) : ($field['type'] === 'url' ? esc_url_raw($_POST[$id]) : sanitize_text_field($_POST[$id]))); } else { delete_post_meta($post_id, $id); }
+                        $raw = $this->posted($id);
+                        if ($raw === null) continue;
+                        switch ($field['type']) {
+                            case 'text': $val = sanitize_text_field($raw); break;
+                            case 'textarea': $val = sanitize_textarea_field($raw); break;
+                            case 'url': $val = esc_url_raw($raw); break;
+                            case 'image':
+                            case 'gallery':
+                                $ids = $raw === '' ? [] : explode(',', $raw);
+                                if ($field['type'] === 'image' && count($ids) > 1) continue 2;
+                                foreach ($ids as $image) {
+                                    if (!ctype_digit($image) || !wp_attachment_is_image(absint($image))) continue 3;
+                                }
+                                $val = implode(',', array_map('absint', $ids));
+                                break;
+                            default: continue 2;
+                        }
+                        update_post_meta($post_id, $id, wp_slash($val));
                     }
                 }
                 break;
@@ -278,8 +323,8 @@ class Vettryx_WP_Architect_Meta_Boxes {
     // Método para associar automaticamente imagens enviadas a um álbum baseado no título do post/projeto
     public function auto_assign_media_to_album($attachment_id) {
         // Verifica se o upload está sendo feito dentro de um post/projeto
-        if (isset($_REQUEST['post_id']) && !empty($_REQUEST['post_id'])) {
-            $parent_post_id = intval($_REQUEST['post_id']);
+        $parent_post_id = wp_get_post_parent_id($attachment_id);
+        if ($parent_post_id && current_user_can('edit_post', $attachment_id) && current_user_can('edit_post', $parent_post_id)) {
             $parent_post = get_post($parent_post_id);
             
             if ($parent_post) {

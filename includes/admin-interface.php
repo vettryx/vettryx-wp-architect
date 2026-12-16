@@ -47,7 +47,58 @@ class Vettryx_WP_Architect_Admin {
     /**
      * Registra as configurações no WordPress
      */
-    public function register_settings() { register_setting( 'vtx_architect_settings_group', $this->option_name ); }
+    public function register_settings() {
+        register_setting('vtx_architect_settings_group', $this->option_name, [
+            'sanitize_callback' => [$this, 'sanitize_entities'],
+        ]);
+    }
+
+    public function sanitize_entities($input) {
+        $invalid = function () {
+            add_settings_error($this->option_name, 'invalid_entities', 'Configuração inválida. Os dados anteriores foram mantidos.');
+            return get_option($this->option_name, '[]');
+        };
+        $list = is_string($input) ? json_decode($input) : $input;
+        if (!is_array($list) || array_values($list) !== $list) return $invalid();
+        $clean = [];
+        foreach ($list as $item) {
+            $item = (array) $item;
+            $entity = [];
+            foreach (['old_cpt_slug', 'cpt_slug', 'cat_slug', 'tag_slug', 'cpt_name_plural', 'cpt_name_singular',
+                      'icon', 'archive_title', 'archive_desc', 'cat_name', 'tag_name'] as $key) {
+                $value = $item[$key] ?? '';
+                if (!is_string($value)) return $invalid();
+                if (substr($key, -5) === '_slug') $entity[$key] = sanitize_title($value);
+                elseif ($key === 'archive_desc') $entity[$key] = sanitize_textarea_field($value);
+                else $entity[$key] = sanitize_text_field($value);
+            }
+            $slug = $entity['cpt_slug'];
+            if (!preg_match('/^[a-z0-9_-]{1,20}$/D', $slug) || isset($clean[$slug]) || $entity['cpt_name_plural'] === '') return $invalid();
+            $entity['disable_gutenberg'] = filter_var($item['disable_gutenberg'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            $fields = $item['fields'] ?? [];
+            if ($entity['disable_gutenberg'] === null || !is_array($fields) || array_values($fields) !== $fields) return $invalid();
+            $entity['fields'] = [];
+            foreach ($fields as $field) {
+                $field = (array) $field;
+                $id = $field['id'] ?? '';
+                $old = $field['old_id'] ?? '';
+                $type = $field['type'] ?? '';
+                $label = $field['label'] ?? '';
+                $use = filter_var($field['use_as_slug'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+                if (!is_string($id) || !is_string($old) || !is_string($label) || $use === null
+                    || !preg_match('/^[a-zA-Z0-9_-]+$/D', $id) || isset($entity['fields'][$id])
+                    || ($old !== '' && !preg_match('/^[a-zA-Z0-9_-]+$/D', $old))
+                    || !in_array($type, ['text', 'textarea', 'url', 'date', 'image', 'gallery'], true)) return $invalid();
+                $label = sanitize_text_field($label);
+                if ($label === '') return $invalid();
+                $entity['fields'][$id] = ['old_id' => $old, 'id' => $id, 'label' => $label, 'type' => $type, 'use_as_slug' => $use];
+            }
+            $entity['fields'] = array_values($entity['fields']);
+            $clean[$slug] = $entity;
+        }
+        $json = wp_json_encode(array_values($clean));
+        return $json === false ? $invalid() : $json;
+    }
 
     /**
      * Enfileira os assets necessários para a página de administração
